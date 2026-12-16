@@ -90,26 +90,50 @@ class RuleEvaluator(
             repository.saveMemory(rule.id, result.memory, firedAt)
             val action = result.action
             if (action is Action.Fire) {
-                recordLaunch(rule, action.reason)
+                performActions(rule, action.reason)
             }
         }
         reschedule()
         ensureRunning()
     }
 
-    private suspend fun recordLaunch(rule: RuleRecord, reason: FireReason) {
+    private suspend fun performActions(rule: RuleRecord, reason: FireReason) {
         val summary = when (reason) {
             FireReason.CONDITIONS_MET -> context.getString(R.string.fire_conditions)
             FireReason.WINDOW_OPENED -> context.getString(R.string.fire_window)
             FireReason.LEFT_REGION -> context.getString(R.string.fire_exit)
         }
-        val outcome = AppLauncher.launch(context, rule.id, rule.targetPackage, rule.targetLabel)
-        val detail = when (outcome) {
-            AppLauncher.Outcome.Opened -> context.getString(R.string.launch_ok, rule.targetLabel)
-            AppLauncher.Outcome.NeedsTap -> context.getString(R.string.launch_fallback)
-            is AppLauncher.Outcome.Failed -> outcome.message
+        val details = ArrayList<String>()
+        var success = true
+        for (action in rule.actions) {
+            when (action) {
+                is tw.geowifi.launcher.core.rule.RuleAction.LaunchApp -> {
+                    val outcome = AppLauncher.launch(context, rule.id, action.packageName, action.label)
+                    details += when (outcome) {
+                        AppLauncher.Outcome.Opened -> context.getString(R.string.launch_ok, action.label)
+                        AppLauncher.Outcome.NeedsTap -> context.getString(R.string.launch_fallback)
+                        is AppLauncher.Outcome.Failed -> outcome.message
+                    }
+                    if (outcome !is AppLauncher.Outcome.Opened) success = false
+                }
+                is tw.geowifi.launcher.core.rule.RuleAction.Ring -> {
+                    try {
+                        AlarmRinger.start(context, rule.name, action)
+                        details += context.getString(R.string.ring_started, action.soundTitle.ifBlank {
+                            context.getString(R.string.ring_default)
+                        })
+                    } catch (error: RuntimeException) {
+                        success = false
+                        details += context.getString(R.string.ring_failed, error.message ?: "")
+                    }
+                }
+            }
         }
-        repository.log(rule.id, rule.name, summary, detail, success = outcome is AppLauncher.Outcome.Opened)
+        if (rule.actions.isEmpty()) {
+            success = false
+            details += context.getString(R.string.editor_error_action)
+        }
+        repository.log(rule.id, rule.name, summary, details.joinToString("\n"), success)
     }
 }
 

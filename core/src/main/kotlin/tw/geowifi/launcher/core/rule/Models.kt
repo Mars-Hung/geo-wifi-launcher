@@ -67,6 +67,34 @@ data class BluetoothAtom(
     val deviceName: String = "",
 ) : Atom
 
+enum class RingDuration {
+    SECONDS_5,
+    SECONDS_10,
+    SECONDS_30,
+    UNTIL_DISMISSED,
+}
+
+sealed interface RuleAction {
+    data class LaunchApp(val packageName: String, val label: String) : RuleAction
+
+    data class Ring(
+        val soundUri: String,
+        val soundTitle: String,
+        val duration: RingDuration,
+        val volumePercent: Int,
+        val vibrate: Boolean,
+    ) : RuleAction
+}
+
+object RuleActions {
+    fun resolve(stored: List<RuleAction>, legacyPackage: String, legacyLabel: String): List<RuleAction> {
+        if (stored.isNotEmpty()) return stored
+        if (legacyPackage.isBlank()) return emptyList()
+        val label = legacyLabel.ifBlank { legacyPackage }
+        return listOf(RuleAction.LaunchApp(legacyPackage, label))
+    }
+}
+
 data class RuleSpec(
     val id: Long,
     val enabled: Boolean,

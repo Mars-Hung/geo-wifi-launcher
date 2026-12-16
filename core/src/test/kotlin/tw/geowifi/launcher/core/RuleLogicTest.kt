@@ -24,6 +24,9 @@ import tw.geowifi.launcher.core.rule.Inputs
 import tw.geowifi.launcher.core.rule.LocationSample
 import tw.geowifi.launcher.core.rule.LocationTransition
 import tw.geowifi.launcher.core.rule.LogicCodec
+import tw.geowifi.launcher.core.rule.RingDuration
+import tw.geowifi.launcher.core.rule.RuleAction
+import tw.geowifi.launcher.core.rule.RuleActions
 import tw.geowifi.launcher.core.rule.MemoryCodec
 import tw.geowifi.launcher.core.rule.RegionAtom
 import tw.geowifi.launcher.core.rule.RuleEngine
@@ -129,9 +132,20 @@ class RuleLogicTest {
             Clause(listOf(ChargingAtom("c1", setOf(ChargeType.USB, ChargeType.AC)))),
             Clause(listOf(BluetoothAtom("b1", "11:22:33:44:55:66", "車機"))),
         )
-        val stored = LogicCodec.decode(LogicCodec.encode(clauses, 1_800_000))
+        val actions = listOf(
+            RuleAction.LaunchApp("com.example.shop", "7-ELEVEN"),
+            RuleAction.Ring("content://media/internal/audio/media/8", "鬧鐘", RingDuration.SECONDS_10, 80, true),
+        )
+        val stored = LogicCodec.decode(LogicCodec.encode(clauses, 1_800_000, actions))
         assertEquals(clauses, stored.clauses)
         assertEquals(1_800_000L, stored.cooldownMillis)
+        assertEquals(actions, stored.actions)
+        val legacy = LogicCodec.decode(LogicCodec.encode(clauses, 1_800_000))
+        assertTrue(legacy.actions.isEmpty())
+        assertEquals(
+            listOf(RuleAction.LaunchApp("com.example.shop", "7-ELEVEN")),
+            RuleActions.resolve(legacy.actions, "com.example.shop", "7-ELEVEN"),
+        )
         val memory = RuleMemory(
             armed = false,
             windowActive = true,

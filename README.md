@@ -1,6 +1,6 @@
 # 情境啟動
 
-在手機上建立規則：位置、Wi-Fi、開始充電、藍牙連線可以單獨使用，也可以用「而且」與「或」組合。條件成立時，自動開啟你指定的 App。介面預設繁體中文，系統語言是英文時改顯示英文。
+在手機上建立規則：位置、Wi-Fi、開始充電、藍牙連線可以單獨使用，也可以用「而且」與「或」組合。條件成立時可以開啟指定的 App、響起鬧鐘聲，或兩者都做。介面預設繁體中文，系統語言是英文時改顯示英文。
 
 這是給自己側載用的工具，不是上架 Google Play 的版本。`minSdk 26`、`targetSdk 35`。
 
@@ -8,13 +8,13 @@
 
 偵錯 APK（已用 Android 偵錯金鑰簽名，可以直接安裝）：
 
-- 檔案：[`releases/context-launch-v0.1.2-debug.apk`](releases/context-launch-v0.1.2-debug.apk)
-- 版本：0.1.2（versionCode 3）
-- SHA-256：`45c7d174cfdbc74c566cd107e9845608f577913f62091afdb176992f41b83fdf`
+- 檔案：[`releases/context-launch-v0.1.3-debug.apk`](releases/context-launch-v0.1.3-debug.apk)
+- 版本：0.1.3（versionCode 4）
+- SHA-256：`7974f2409a5aab5c50e52140c4f61949af69e52f768a145314ec3dc04f9c34e7`
 
 這個 Git 倉庫是**公開**的。下面的連結不需要登入 GitHub：
 
-https://github.com/Mars-Hung/geo-wifi-launcher/raw/cursor/context-launch-android-e5e7/releases/context-launch-v0.1.2-debug.apk
+https://github.com/Mars-Hung/geo-wifi-launcher/raw/cursor/context-launch-android-e5e7/releases/context-launch-v0.1.3-debug.apk
 
 手機瀏覽器打開後下載，再到檔案 App 點 APK 安裝。若系統擋住「不明的應用程式」，到設定裡允許該瀏覽器或檔案 App 安裝未知應用程式。安裝前可以用上面的 SHA-256 核對檔案。
 
@@ -31,7 +31,9 @@ https://github.com/Mars-Hung/geo-wifi-launcher/raw/cursor/context-launch-android
 | 顯示在其他應用程式上層 | Android 10 起，背景程式通常不能打開另一個 App。使用者允許這個權限後，系統才放行背景啟動。 |
 | 忽略電池最佳化 | 降低待機時被凍結的機會。 |
 | 精確鬧鐘 | 時間窗開始的那一分鐘準時再檢查一次。沒有的話，前景服務仍會定期檢查，但待機時可能晚幾分鐘。 |
-| 全螢幕通知（Android 14+） | 直接開啟失敗時的備援。 |
+| 全螢幕通知（Android 14+） | 直接開啟失敗時的備援，以及「直到停止」響鈴時的全螢幕停止畫面。 |
+| 勿擾存取權 | 響鈴走鬧鐘音量。靜音通常仍聽得到。若勿擾不允許鬧鐘，有這個權限時，響鈴期間會暫時放開勿擾，結束後還原。 |
+| 震動 | 響鈴可以選擇震動。 |
 | 藍牙連線（Android 12+） | 讀取已配對裝置，以及車機這類裝置是否已連上。 |
 | 開機完成 | 重新開機後把監控服務叫回來。 |
 
@@ -53,7 +55,10 @@ https://github.com/Mars-Hung/geo-wifi-launcher/raw/cursor/context-launch-android
    - 開始充電 **而且** 已連上家裡的 SSID。
    - 開始充電 **而且**（在公司範圍內 **或** 掃到公司 Wi-Fi）。
    - 開始充電 **而且** 車機藍牙已連線。
-4. 選擇要開啟的 App。
+4. 新增動作，可以一個或多個：
+   - 開啟 App。
+   - 響鈴：從系統的鬧鐘、鈴聲或通知音挑選，長度可選 5 秒、10 秒、30 秒或直到按下停止。可調音量與震動。聲音使用鬧鐘音量，所以一般靜音仍聽得到。勿擾模式若擋住鬧鐘，請在權限頁允許「勿擾存取權」。響鈴時通知列有停止按鈕；選「直到停止」時會再打開一個全螢幕停止畫面。
+   - 舊版只會開 App 的規則會自動當成「開啟 App」這一個動作。
 5. 冷卻時間預設 **30 分鐘**。啟動過一次之後，這段時間內即使離開再遇到下一家（例如連續經過好幾家 7-ELEVEN）也不會再開。設成 0 就只靠條件解除來重新待命。
 6. 可加上星期與一個以上的時段。時間用手機的本地時區。
 

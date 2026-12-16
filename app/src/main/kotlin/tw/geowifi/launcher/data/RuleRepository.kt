@@ -5,6 +5,8 @@ import kotlinx.coroutines.flow.map
 import tw.geowifi.launcher.core.rule.Clause
 import tw.geowifi.launcher.core.rule.LogicCodec
 import tw.geowifi.launcher.core.rule.MemoryCodec
+import tw.geowifi.launcher.core.rule.RuleAction
+import tw.geowifi.launcher.core.rule.RuleActions
 import tw.geowifi.launcher.core.rule.RuleMemory
 import tw.geowifi.launcher.core.rule.RuleSpec
 import tw.geowifi.launcher.core.schedule.ScheduleCodec
@@ -20,6 +22,7 @@ data class RuleRecord(
     val clauses: List<Clause>,
     val schedule: WeekSchedule?,
     val cooldownMillis: Long,
+    val actions: List<RuleAction>,
     val targetPackage: String,
     val targetLabel: String,
     val memory: RuleMemory,
@@ -34,6 +37,7 @@ data class RuleDraft(
     val clauses: List<Clause>,
     val schedule: WeekSchedule?,
     val cooldownMillis: Long,
+    val actions: List<RuleAction>,
     val targetPackage: String,
     val targetLabel: String,
 )
@@ -64,7 +68,7 @@ class RuleRepository(private val database: AppDatabase) {
 
     suspend fun save(draft: RuleDraft) {
         val now = System.currentTimeMillis()
-        val logic = LogicCodec.encode(draft.clauses, draft.cooldownMillis)
+        val logic = LogicCodec.encode(draft.clauses, draft.cooldownMillis, draft.actions)
         val days = ScheduleCodec.encodeDays(draft.schedule?.days ?: emptySet())
         val ranges = ScheduleCodec.encodeRanges(draft.schedule?.ranges ?: emptyList())
         val scheduleEnabled = draft.schedule != null
@@ -157,6 +161,7 @@ private fun RuleEntity.toRecord(): RuleRecord {
         clauses = stored.clauses,
         schedule = schedule,
         cooldownMillis = stored.cooldownMillis,
+        actions = RuleActions.resolve(stored.actions, targetPackage, targetLabel),
         targetPackage = targetPackage,
         targetLabel = targetLabel,
         memory = memory,

@@ -136,6 +136,9 @@ fun PermissionsScreen() {
         RowSpec(R.string.permissions_location_toggle_title, R.string.permissions_location_toggle_body, Permissions.locationEnabled(context)) {
             context.startActivity(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS))
         },
+        RowSpec(R.string.permissions_dnd_title, R.string.permissions_dnd_body, Permissions.notificationPolicy(context)) {
+            context.startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        },
     )
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { Text(stringResource(R.string.permissions_intro)) }

@@ -2,6 +2,7 @@ package tw.geowifi.launcher.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -9,6 +10,8 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.LocationManager
+import android.media.RingtoneManager
+import android.net.Uri
 import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -82,6 +85,8 @@ import tw.geowifi.launcher.core.rule.ChargingAtom
 import tw.geowifi.launcher.core.rule.Clause
 import tw.geowifi.launcher.core.rule.LocationTransition
 import tw.geowifi.launcher.core.rule.RegionAtom
+import tw.geowifi.launcher.core.rule.RingDuration
+import tw.geowifi.launcher.core.rule.RuleAction
 import tw.geowifi.launcher.core.rule.WifiAtom
 import tw.geowifi.launcher.core.rule.WifiMatchMode
 import tw.geowifi.launcher.core.schedule.TimeRange
@@ -117,6 +122,18 @@ internal data class AtomDraft(
 
 internal data class ClauseDraft(val options: List<AtomDraft>)
 
+internal sealed interface ActionDraft {
+    data class Launch(val packageName: String = "", val label: String = "") : ActionDraft
+
+    data class Ring(
+        val soundUri: String = "",
+        val soundTitle: String = "",
+        val duration: RingDuration = RingDuration.SECONDS_10,
+        val volumePercent: Int = 100,
+        val vibrate: Boolean = true,
+    ) : ActionDraft
+}
+
 @Composable
 fun RuleEditorScreen(ruleId: Long, onDone: () -> Unit) {
     val context = LocalContext.current
@@ -127,7 +144,22 @@ fun RuleEditorScreen(ruleId: Long, onDone: () -> Unit) {
         return
     }
     var picking by remember { mutableStateOf<Int?>(null) }
-    var pickingApp by remember { mutableStateOf(false) }
+    var pickingApp by remember { mutableStateOf<Int?>(null) }
+    var addingAction by remember { mutableStateOf(false) }
+    var pickingSound by remember { mutableStateOf<Int?>(null) }
+    val soundPicker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val index = pickingSound ?: return@rememberLauncherForActivityResult
+        if (result.resultCode != Activity.RESULT_OK) return@rememberLauncherForActivityResult
+        val uri = if (Build.VERSION.SDK_INT >= 33) {
+            result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI, Uri::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            result.data?.getParcelableExtra(RingtoneManager.EXTRA_RINGTONE_PICKED_URI)
+        }
+        val current = model.actions.getOrNull(index) as? ActionDraft.Ring ?: return@rememberLauncherForActivityResult
+        val title = uri?.let { RingtoneManager.getRingtone(context, it)?.getTitle(context) }.orEmpty()
+        model.updateAction(index, current.copy(soundUri = uri?.toString().orEmpty(), soundTitle = title))
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -173,8 +205,21 @@ fun RuleEditorScreen(ruleId: Long, onDone: () -> Unit) {
         }
         Button(onClick = { picking = -1 }) { Text(stringResource(R.string.editor_add_and)) }
         ScheduleFields(model)
-        Text(model.targetLabel.ifBlank { stringResource(R.string.editor_app_none) })
-        OutlinedButton(onClick = { pickingApp = true }) { Text(stringResource(R.string.editor_pick_app)) }
+        Text(stringResource(R.string.editor_actions), style = MaterialTheme.typography.titleMedium)
+        Text(stringResource(R.string.editor_actions_help))
+        model.actions.forEachIndexed { index, action ->
+            ActionFields(
+                action = action,
+                onChange = { model.updateAction(index, it) },
+                onPickApp = { pickingApp = index },
+                onPickSound = {
+                    pickingSound = index
+                    soundPicker.launch(ringtonePickerIntent(context, (action as? ActionDraft.Ring)?.soundUri))
+                },
+                onRemove = { model.removeAction(index) },
+            )
+        }
+        Button(onClick = { addingAction = true }) { Text(stringResource(R.string.editor_add_action)) }
         ChargingInfoCard()
         Text(stringResource(R.string.editor_behavior), style = MaterialTheme.typography.bodySmall)
         model.error?.let { Text(stringResource(it), color = MaterialTheme.colorScheme.error) }
@@ -210,12 +255,105 @@ fun RuleEditorScreen(ruleId: Long, onDone: () -> Unit) {
             dismissButton = { TextButton(onClick = { picking = null }) { Text(stringResource(R.string.cancel)) } },
         )
     }
-    if (pickingApp) {
+    pickingApp?.let { index ->
         AppPicker(onPick = { pkg, label ->
-            model.targetPackage = pkg
-            model.targetLabel = label
-            pickingApp = false
-        }, onDismiss = { pickingApp = false })
+            val current = model.actions.getOrNull(index) as? ActionDraft.Launch
+            if (current != null) model.updateAction(index, current.copy(packageName = pkg, label = label))
+            pickingApp = null
+        }, onDismiss = { pickingApp = null })
+    }
+    if (addingAction) {
+        AlertDialog(
+            onDismissRequest = { addingAction = false },
+            title = { Text(stringResource(R.string.editor_add_action)) },
+            text = {
+                Column {
+                    TextButton(onClick = {
+                        model.addAction(ActionDraft.Launch())
+                        addingAction = false
+                    }) { Text(stringResource(R.string.editor_action_launch)) }
+                    TextButton(onClick = {
+                        model.addAction(ActionDraft.Ring())
+                        addingAction = false
+                    }) { Text(stringResource(R.string.editor_action_ring)) }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { addingAction = false }) { Text(stringResource(R.string.cancel)) } },
+        )
+    }
+}
+
+@Composable
+private fun ActionFields(
+    action: ActionDraft,
+    onChange: (ActionDraft) -> Unit,
+    onPickApp: () -> Unit,
+    onPickSound: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    Card(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            when (action) {
+                is ActionDraft.Launch -> {
+                    Text(stringResource(R.string.editor_action_launch), style = MaterialTheme.typography.titleSmall)
+                    Text(action.label.ifBlank { stringResource(R.string.editor_app_none) })
+                    OutlinedButton(onClick = onPickApp) { Text(stringResource(R.string.editor_pick_app)) }
+                }
+                is ActionDraft.Ring -> {
+                    Text(stringResource(R.string.editor_action_ring), style = MaterialTheme.typography.titleSmall)
+                    Text(action.soundTitle.ifBlank { stringResource(R.string.editor_sound_none) })
+                    OutlinedButton(onClick = onPickSound) { Text(stringResource(R.string.editor_pick_sound)) }
+                    Text(stringResource(R.string.editor_ring_duration))
+                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        DurationChip(RingDuration.SECONDS_5, R.string.editor_ring_5, action, onChange)
+                        DurationChip(RingDuration.SECONDS_10, R.string.editor_ring_10, action, onChange)
+                        DurationChip(RingDuration.SECONDS_30, R.string.editor_ring_30, action, onChange)
+                        DurationChip(RingDuration.UNTIL_DISMISSED, R.string.editor_ring_until, action, onChange)
+                    }
+                    Text(stringResource(R.string.editor_ring_volume, action.volumePercent))
+                    Slider(
+                        value = action.volumePercent.toFloat(),
+                        onValueChange = { onChange(action.copy(volumePercent = it.roundToInt().coerceIn(0, 100))) },
+                        valueRange = 0f..100f,
+                    )
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(stringResource(R.string.editor_ring_vibrate), modifier = Modifier.weight(1f))
+                        Switch(checked = action.vibrate, onCheckedChange = { onChange(action.copy(vibrate = it)) })
+                    }
+                    Text(stringResource(R.string.editor_ring_dnd), style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            TextButton(onClick = onRemove) { Text(stringResource(R.string.editor_remove_option)) }
+        }
+    }
+}
+
+@Composable
+private fun DurationChip(
+    duration: RingDuration,
+    label: Int,
+    action: ActionDraft.Ring,
+    onChange: (ActionDraft) -> Unit,
+) {
+    FilterChip(
+        selected = action.duration == duration,
+        onClick = { onChange(action.copy(duration = duration)) },
+        label = { Text(stringResource(label)) },
+    )
+}
+
+private fun ringtonePickerIntent(context: Context, current: String?): Intent {
+    return Intent(RingtoneManager.ACTION_RINGTONE_PICKER).apply {
+        putExtra(
+            RingtoneManager.EXTRA_RINGTONE_TYPE,
+            RingtoneManager.TYPE_ALARM or RingtoneManager.TYPE_RINGTONE or RingtoneManager.TYPE_NOTIFICATION,
+        )
+        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_DEFAULT, true)
+        putExtra(RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+        val existing = current?.takeIf { it.isNotBlank() }?.let(Uri::parse)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+        putExtra(RingtoneManager.EXTRA_RINGTONE_EXISTING_URI, existing)
     }
 }
 
@@ -661,8 +799,7 @@ internal class EditorViewModel(
     var scheduleEnabled by mutableStateOf(false)
     var days by mutableStateOf(setOf(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY))
     var ranges by mutableStateOf(listOf(9 * 60 to 18 * 60))
-    var targetPackage by mutableStateOf("")
-    var targetLabel by mutableStateOf("")
+    var actions by mutableStateOf(listOf<ActionDraft>(ActionDraft.Launch()))
     var cooldownMinutes by mutableStateOf(30)
     var error by mutableStateOf<Int?>(null)
 
@@ -678,8 +815,7 @@ internal class EditorViewModel(
                         if (it.days.isNotEmpty()) days = it.days
                         if (it.ranges.isNotEmpty()) ranges = it.ranges.map { range -> range.startMinute to range.endMinute }
                     }
-                    targetPackage = rule.targetPackage
-                    targetLabel = rule.targetLabel
+                    actions = rule.actions.map { it.toDraft() }.ifEmpty { listOf(ActionDraft.Launch()) }
                     cooldownMinutes = (rule.cooldownMillis / 60_000L).toInt()
                 }
                 loaded = true
@@ -717,6 +853,18 @@ internal class EditorViewModel(
         clauses = clauses.filterIndexed { i, _ -> i != index }
     }
 
+    fun addAction(action: ActionDraft) {
+        actions = actions + action
+    }
+
+    fun updateAction(index: Int, action: ActionDraft) {
+        actions = actions.toMutableList().also { it[index] = action }
+    }
+
+    fun removeAction(index: Int) {
+        actions = actions.filterIndexed { i, _ -> i != index }
+    }
+
     fun save() {
         val message = validate()
         error = message
@@ -733,8 +881,9 @@ internal class EditorViewModel(
                         null
                     },
                     cooldownMillis = cooldownMinutes * 60_000L,
-                    targetPackage = targetPackage,
-                    targetLabel = targetLabel,
+                    actions = actions.map { it.toAction() },
+                    targetPackage = actions.filterIsInstance<ActionDraft.Launch>().firstOrNull()?.packageName.orEmpty(),
+                    targetLabel = actions.filterIsInstance<ActionDraft.Launch>().firstOrNull()?.label.orEmpty(),
                 ),
             )
             monitor.sync()
@@ -755,9 +904,24 @@ internal class EditorViewModel(
                 }
             }
         }
-        if (targetPackage.isBlank()) return R.string.editor_error_app
+        if (actions.isEmpty()) return R.string.editor_error_action
+        if (actions.any { it is ActionDraft.Launch && it.packageName.isBlank() }) return R.string.editor_error_app
         if (scheduleEnabled && days.isEmpty()) return R.string.editor_error_days
         return null
+    }
+}
+
+private fun RuleAction.toDraft(): ActionDraft {
+    return when (this) {
+        is RuleAction.LaunchApp -> ActionDraft.Launch(packageName, label)
+        is RuleAction.Ring -> ActionDraft.Ring(soundUri, soundTitle, duration, volumePercent, vibrate)
+    }
+}
+
+private fun ActionDraft.toAction(): RuleAction {
+    return when (this) {
+        is ActionDraft.Launch -> RuleAction.LaunchApp(packageName, label)
+        is ActionDraft.Ring -> RuleAction.Ring(soundUri, soundTitle, duration, volumePercent, vibrate)
     }
 }
 

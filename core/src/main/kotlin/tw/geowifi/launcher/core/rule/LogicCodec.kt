@@ -8,13 +8,21 @@ import tw.geowifi.launcher.core.wifi.SsidMatchMode
 data class StoredLogic(
     val clauses: List<Clause>,
     val cooldownMillis: Long,
+    val actions: List<RuleAction> = emptyList(),
 )
 
 object LogicCodec {
-    fun encode(clauses: List<Clause>, cooldownMillis: Long = Defaults.ruleCooldownMillis): String {
+    fun encode(
+        clauses: List<Clause>,
+        cooldownMillis: Long = Defaults.ruleCooldownMillis,
+        actions: List<RuleAction> = emptyList(),
+    ): String {
         val lines = ArrayList<String>()
         lines += "V1"
         lines += "COOLDOWN $cooldownMillis"
+        for (action in actions) {
+            lines += encodeAction(action)
+        }
         for (clause in clauses) {
             lines += "CLAUSE"
             for (atom in clause.options) {
@@ -31,9 +39,12 @@ object LogicCodec {
         var current = ArrayList<Atom>()
         var started = false
         var cooldown = Defaults.ruleCooldownMillis
+        val actions = ArrayList<RuleAction>()
         for (line in lines.drop(1)) {
             if (line.startsWith("COOLDOWN ")) {
                 cooldown = line.removePrefix("COOLDOWN ").trim().toLong()
+            } else if (line.startsWith("ACTION ")) {
+                actions += decodeAction(line)
             } else if (line == "CLAUSE") {
                 if (started) clauses += Clause(current.toList())
                 current = ArrayList()
@@ -44,7 +55,42 @@ object LogicCodec {
             }
         }
         if (started) clauses += Clause(current.toList())
-        return StoredLogic(clauses, cooldown)
+        return StoredLogic(clauses, cooldown, actions)
+    }
+
+    private fun encodeAction(action: RuleAction): String {
+        return when (action) {
+            is RuleAction.LaunchApp -> listOf(
+                "ACTION",
+                "LAUNCH",
+                enc(action.packageName),
+                enc(action.label),
+            ).joinToString(" ")
+            is RuleAction.Ring -> listOf(
+                "ACTION",
+                "RING",
+                enc(action.soundUri),
+                enc(action.soundTitle),
+                action.duration.name,
+                action.volumePercent.coerceIn(0, 100).toString(),
+                if (action.vibrate) "1" else "0",
+            ).joinToString(" ")
+        }
+    }
+
+    private fun decodeAction(line: String): RuleAction {
+        val parts = line.split(' ')
+        return when (parts.getOrNull(1)) {
+            "LAUNCH" -> RuleAction.LaunchApp(dec(parts[2]), dec(parts[3]))
+            "RING" -> RuleAction.Ring(
+                soundUri = dec(parts[2]),
+                soundTitle = dec(parts[3]),
+                duration = RingDuration.valueOf(parts[4]),
+                volumePercent = parts[5].toInt(),
+                vibrate = parts[6] == "1",
+            )
+            else -> error("Unknown action $line")
+        }
     }
 
     private fun encodeAtom(atom: Atom): String {

@@ -126,7 +126,7 @@ private fun RuleCard(rule: RuleRecord, onToggle: (Boolean) -> Unit, onDelete: ()
             }
             Text(summarizeClauses(context, rule.clauses))
             Text(summarizeSchedule(context, rule.schedule), color = MaterialTheme.colorScheme.primary)
-            Text(rule.targetLabel)
+            Text(summarizeActions(context, rule.actions))
             val state = when {
                 !rule.memory.formulaKnown -> stringResource(R.string.state_unknown)
                 rule.memory.armed -> stringResource(R.string.state_armed)

@@ -58,6 +58,10 @@ object Permissions {
         return granted(context, Manifest.permission.BLUETOOTH_CONNECT)
     }
 
+    fun notificationPolicy(context: Context): Boolean {
+        return context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+    }
+
     fun locationEnabled(context: Context): Boolean {
         val manager = context.getSystemService(LocationManager::class.java)
         return if (Build.VERSION.SDK_INT >= 28) {
@@ -87,6 +91,14 @@ object Notifications {
             context.getString(R.string.monitor_channel_name),
             NotificationManager.IMPORTANCE_LOW,
         ).apply { description = context.getString(R.string.monitor_channel_desc) }
+        val ring = NotificationChannel(
+            "ring",
+            context.getString(R.string.ring_channel_name),
+            NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = context.getString(R.string.ring_channel_desc)
+            setSound(null, null)
+        }
         val launch = NotificationChannel(
             launchChannel,
             context.getString(R.string.launch_channel_name),
@@ -94,6 +106,7 @@ object Notifications {
         ).apply { description = context.getString(R.string.launch_channel_desc) }
         manager.createNotificationChannel(monitor)
         manager.createNotificationChannel(launch)
+        manager.createNotificationChannel(ring)
     }
 
     fun monitoring(context: Context): Notification {

@@ -6,12 +6,33 @@ import tw.geowifi.launcher.R
 import tw.geowifi.launcher.core.rule.BluetoothAtom
 import tw.geowifi.launcher.core.rule.ChargeType
 import tw.geowifi.launcher.core.rule.ChargingAtom
+import tw.geowifi.launcher.core.rule.RingDuration
+import tw.geowifi.launcher.core.rule.RuleAction
 import tw.geowifi.launcher.core.rule.Clause
 import tw.geowifi.launcher.core.rule.RegionAtom
 import tw.geowifi.launcher.core.rule.WifiAtom
 import tw.geowifi.launcher.core.wifi.SsidMatchMode
 import tw.geowifi.launcher.core.schedule.WeekSchedule
 import tw.geowifi.launcher.core.rule.LocationTransition
+
+fun summarizeActions(context: Context, actions: List<RuleAction>): String {
+    if (actions.isEmpty()) return context.getString(R.string.editor_error_action)
+    return actions.joinToString(context.getString(R.string.summary_and)) { action ->
+        when (action) {
+            is RuleAction.LaunchApp -> context.getString(R.string.summary_launch, action.label.ifBlank { action.packageName })
+            is RuleAction.Ring -> {
+                val length = when (action.duration) {
+                    RingDuration.SECONDS_5 -> context.getString(R.string.editor_ring_5)
+                    RingDuration.SECONDS_10 -> context.getString(R.string.editor_ring_10)
+                    RingDuration.SECONDS_30 -> context.getString(R.string.editor_ring_30)
+                    RingDuration.UNTIL_DISMISSED -> context.getString(R.string.editor_ring_until)
+                }
+                val title = action.soundTitle.ifBlank { context.getString(R.string.ring_default) }
+                context.getString(R.string.summary_ring, "$title · $length")
+            }
+        }
+    }
+}
 
 fun formatDwell(seconds: Int, immediate: String): String {
     if (seconds <= 0) return immediate
